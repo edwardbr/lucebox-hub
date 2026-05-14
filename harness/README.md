@@ -74,12 +74,11 @@ python3 harness/run_harness.py sweep \
 Useful profiles:
 
 - `rtx3090_dflash_fast`: short agent loops, Q8 KV, small context, high speed.
-- `rtx3090_dflash_safe`: default 3090 path, TQ3 KV, 8K context, prefix cache on.
-- `rtx3090_dflash_16k`: 16K context with TQ3 KV and one prefix slot.
+- `rtx3090_dflash_safe`: default 3090 path, TQ3 KV, 8K context, prefix cache off.
+- `rtx3090_dflash_16k`: 16K context with TQ3 KV, prefix cache off.
 - `rtx3090_dflash_long`: 32K context, TQ3 KV, no snapshot slots.
 - `rtx3090_pflash_32k`: PFlash auto-compression enabled for long prompts.
 
 Results include package versions, protocol status, wall latency, first-token
 latency for streaming probes, usage tokens when returned by the server, server
 profile args, GPU memory before/after, and the tail of any failing server log.
-

@@ -12,6 +12,8 @@ from server import (
     build_app, MODEL_NAME,
     parse_tool_calls, parse_reasoning,
     normalize_stop, first_stop_match,
+    _thinking_enabled, prompt_starts_in_thinking,
+    consume_stream_piece, flush_stream_deltas,
 )
 
 
@@ -103,6 +105,26 @@ class TestParseReasoning:
         cleaned, reasoning = parse_reasoning("</think>\n</think>\n8")
         assert cleaned == "8"
         assert reasoning is None
+
+
+class TestAnthropicStreamHelpers:
+    def test_thinking_enabled_defaults_off(self):
+        assert _thinking_enabled(None) is False
+        assert _thinking_enabled({"enable_thinking": True}) is True
+
+    def test_prompt_starts_in_thinking(self):
+        assert prompt_starts_in_thinking("abc<think>\n")
+        assert not prompt_starts_in_thinking("abc</think>")
+
+    def test_consume_stream_piece_splits_think_blocks(self):
+        outputs, window, mode = consume_stream_piece(
+            "", "content", "visible<think>reason</think>done")
+        outputs += flush_stream_deltas(window, mode)
+        assert outputs == [
+            ("content", "visible"),
+            ("reasoning_content", "reason"),
+            ("content", "done"),
+        ]
 
 
 # ─── parse_tool_calls ─────────────────────────────────────────────

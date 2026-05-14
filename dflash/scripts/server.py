@@ -231,6 +231,83 @@ def parse_reasoning(
     return _strip_leading_think_closers(content), (reasoning.strip() or None)
 
 
+def _thinking_enabled(template_kwargs: dict | None) -> bool:
+    """Return whether Qwen think blocks are enabled for this rendered prompt."""
+    return bool((template_kwargs or {}).get("enable_thinking", False))
+
+
+def prompt_starts_in_thinking(prompt: str) -> bool:
+    """True when the chat template ended by opening a think block."""
+    return bool(re.search(r"<think>\s*$", prompt))
+
+
+def consume_stream_piece(
+    window: str,
+    mode: str,
+    piece: str,
+) -> tuple[list[tuple[str, str]], str, str]:
+    """Split streamed text into Anthropic text/thinking deltas.
+
+    The OpenAI streaming path has a richer state machine because it also
+    buffers tool-call text. Anthropic messages currently stream text and
+    thinking blocks only, so this helper keeps the same think-tag handling
+    without duplicating the larger OpenAI tool parser.
+    """
+    outputs: list[tuple[str, str]] = []
+    window += piece
+    holdback = max(len(THINK_OPEN_TAG), len(THINK_CLOSE_TAG))
+    while True:
+        if mode == "reasoning":
+            idx = window.find(THINK_CLOSE_TAG)
+            if idx != -1:
+                pre = window[:idx]
+                if pre:
+                    outputs.append(("reasoning_content", pre))
+                window = window[idx + len(THINK_CLOSE_TAG):]
+                mode = "content"
+                continue
+            if len(window) > holdback:
+                safe = window[:-holdback]
+                if safe:
+                    outputs.append(("reasoning_content", safe))
+                window = window[-holdback:]
+            break
+
+        think_idx = window.find(THINK_OPEN_TAG)
+        think_close_idx = window.find(THINK_CLOSE_TAG)
+        hits = [(i, t) for i, t in (
+            (think_idx, "think"),
+            (think_close_idx, "think_close"),
+        ) if i != -1]
+        if hits:
+            hits.sort()
+            idx, which = hits[0]
+            pre = window[:idx]
+            if pre:
+                outputs.append(("content", pre))
+            if which == "think":
+                window = window[idx + len(THINK_OPEN_TAG):]
+                mode = "reasoning"
+            else:
+                window = window[idx + len(THINK_CLOSE_TAG):]
+            continue
+        if len(window) > holdback:
+            safe = window[:-holdback]
+            if safe:
+                outputs.append(("content", safe))
+            window = window[-holdback:]
+        break
+    return outputs, window, mode
+
+
+def flush_stream_deltas(window: str, mode: str) -> list[tuple[str, str]]:
+    if not window:
+        return []
+    if mode == "reasoning":
+        return [("reasoning_content", window)]
+    return [("content", re.sub(r"^(?:\s*</think>\s*)+", "", window))]
+
+
 def _find_tool_properties(tools, function_name):
     """Returns the parameters dict for a given function name, or {}."""
     for t in tools or []:

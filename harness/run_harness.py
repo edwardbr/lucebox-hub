@@ -123,7 +123,7 @@ SERVER_PROFILES: dict[str, ServerProfile] = {
             "--fa-window", "1024",
             "--cache-type-k", "q8_0",
             "--cache-type-v", "q8_0",
-            "--prefix-cache-slots", "1",
+            "--prefix-cache-slots", "0",
             "--prefill-cache-slots", "0",
         ),
     ),
@@ -135,7 +135,7 @@ SERVER_PROFILES: dict[str, ServerProfile] = {
             "--fa-window", "2048",
             "--cache-type-k", "tq3_0",
             "--cache-type-v", "tq3_0",
-            "--prefix-cache-slots", "1",
+            "--prefix-cache-slots", "0",
             "--prefill-cache-slots", "0",
         ),
     ),
@@ -147,7 +147,7 @@ SERVER_PROFILES: dict[str, ServerProfile] = {
             "--fa-window", "2048",
             "--cache-type-k", "tq3_0",
             "--cache-type-v", "tq3_0",
-            "--prefix-cache-slots", "1",
+            "--prefix-cache-slots", "0",
             "--prefill-cache-slots", "0",
         ),
     ),
@@ -426,7 +426,7 @@ def http_sse(
         }
     elapsed = time.perf_counter() - t0
     return {
-        "ok": status == 200 and bool(events),
+        "ok": status == 200 and token_deltas > 0,
         "status": status,
         "seconds": round(elapsed, 3),
         "first_token_seconds": round(first - t0, 3) if first else None,
@@ -624,7 +624,7 @@ def probe_anthropic_sse(url: str, payload: dict[str, Any]) -> dict[str, Any]:
         }
     elapsed = time.perf_counter() - t0
     return {
-        "ok": status == 200 and events > 0,
+        "ok": status == 200 and text_deltas > 0,
         "status": status,
         "seconds": round(elapsed, 3),
         "first_token_seconds": round(first - t0, 3) if first else None,

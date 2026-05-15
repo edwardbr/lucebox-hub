@@ -576,9 +576,6 @@ def probe_anthropic_messages(base_url: str, *, include_long: bool = False) -> li
             },
         }],
     }
-    status, body, elapsed = http_json("POST", base_url + "/v1/messages", payload)
-    probes.append(record_probe("anthropic.messages", status, body, elapsed))
-
     stream_payload = dict(payload)
     stream_payload["messages"] = [{
         "role": "user",
@@ -589,6 +586,9 @@ def probe_anthropic_messages(base_url: str, *, include_long: bool = False) -> li
         "name": "anthropic.messages_stream",
         **probe_anthropic_sse(base_url + "/v1/messages", stream_payload),
     })
+
+    status, body, elapsed = http_json("POST", base_url + "/v1/messages", payload)
+    probes.append(record_probe("anthropic.messages", status, body, elapsed))
     return probes
 
 

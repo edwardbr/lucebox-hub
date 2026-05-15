@@ -882,7 +882,7 @@ def start_server(
 ) -> tuple[subprocess.Popen, Path, list[str], dict[str, str]]:
     log_dir = work_dir / "server-logs"
     log_dir.mkdir(parents=True, exist_ok=True)
-    log_path = log_dir / f"{profile.name}-{int(time.time())}.log"
+    log_path = log_dir / f"{profile.name}-{int(time.time())}-{port}.log"
     args = [
         sys.executable,
         "-u",
@@ -1002,6 +1002,65 @@ def cmd_sweep(args: argparse.Namespace) -> int:
             "clients": [],
             "ok": False,
         }
+        if args.isolate_clients:
+            profile_result["isolated_clients"] = True
+            for client_name in selected_clients:
+                client_port = args.port or free_port()
+                client_base_url = f"http://127.0.0.1:{client_port}"
+                client_proc = None
+                client_log_path = None
+                try:
+                    client_proc, client_log_path, server_args, _env = start_server(
+                        profile,
+                        target=args.target.resolve(),
+                        draft=args.draft.resolve(),
+                        bin_path=args.bin.resolve(),
+                        prefill_drafter=args.prefill_drafter.resolve() if args.prefill_drafter else None,
+                        port=client_port,
+                        work_dir=work_dir,
+                    )
+                    up = wait_http(client_base_url, proc=client_proc, timeout=args.start_timeout)
+                    if up:
+                        client_result = run_client_probe(
+                            client_base_url,
+                            CLIENTS[client_name],
+                            work_dir=work_dir,
+                            include_long=profile.long_prompt or args.long_prompt,
+                            package_check=args.install_packages or args.package_smoke,
+                        )
+                    else:
+                        client_result = {
+                            "client": client_name,
+                            "ok": False,
+                            "probes": [],
+                            "server_started": False,
+                        }
+                    client_result["base_url"] = client_base_url
+                    client_result["server_args"] = server_args
+                    client_result["server_started"] = up
+                    client_result["log_path"] = str(client_log_path)
+                except Exception as exc:
+                    client_result = {
+                        "client": client_name,
+                        "ok": False,
+                        "probes": [],
+                        "exception": repr(exc),
+                    }
+                    if client_log_path:
+                        client_result["server_log_tail"] = tail(client_log_path)
+                finally:
+                    if client_proc is not None:
+                        stop_proc(client_proc)
+                        close_server_log(client_proc)
+                        client_result["server_returncode"] = client_proc.poll()
+                    client_result["after_gpu"] = gpu_mem()
+                    if client_log_path and not client_result.get("server_log_tail"):
+                        client_result["server_log_tail"] = tail(client_log_path)[-2000:]
+                profile_result["clients"].append(client_result)
+            profile_result["ok"] = all(c["ok"] for c in profile_result["clients"])
+            profile_result["after_gpu"] = gpu_mem()
+            all_profiles.append(profile_result)
+            continue
         try:
             proc, log_path, server_args, _env = start_server(
                 profile,
@@ -1100,6 +1159,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_sweep.add_argument("--install-packages", action="store_true")
     p_sweep.add_argument("--package-smoke", action="store_true")
     p_sweep.add_argument("--long-prompt", action="store_true")
+    p_sweep.add_argument("--isolate-clients", action="store_true",
+                         help="Restart the server for each client probe")
     p_sweep.add_argument("--port", type=int, default=None)
     p_sweep.add_argument("--start-timeout", type=int, default=240)
     p_sweep.add_argument("--json-out", type=Path, default=None)

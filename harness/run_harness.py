@@ -122,6 +122,46 @@ SERVER_PROFILES: dict[str, ServerProfile] = {
         name="rtx3090_dflash_fast",
         args=(
             "--budget", "22",
+            "--verify-mode", "ddtree",
+            "--max-ctx", "4096",
+            "--fa-window", "1024",
+            "--cache-type-k", "q8_0",
+            "--cache-type-v", "q8_0",
+            "--prefix-cache-slots", "0",
+            "--prefill-cache-slots", "0",
+        ),
+    ),
+    "rtx3090_dflash_fast_rollback": ServerProfile(
+        name="rtx3090_dflash_fast_rollback",
+        args=(
+            "--budget", "22",
+            "--verify-mode", "fast",
+            "--max-ctx", "4096",
+            "--fa-window", "1024",
+            "--cache-type-k", "q8_0",
+            "--cache-type-v", "q8_0",
+            "--prefix-cache-slots", "0",
+            "--prefill-cache-slots", "0",
+        ),
+    ),
+    "rtx3090_dflash_seq": ServerProfile(
+        name="rtx3090_dflash_seq",
+        args=(
+            "--budget", "22",
+            "--verify-mode", "seq",
+            "--max-ctx", "4096",
+            "--fa-window", "1024",
+            "--cache-type-k", "q8_0",
+            "--cache-type-v", "q8_0",
+            "--prefix-cache-slots", "0",
+            "--prefill-cache-slots", "0",
+        ),
+    ),
+    "rtx3090_dflash_replay": ServerProfile(
+        name="rtx3090_dflash_replay",
+        args=(
+            "--budget", "22",
+            "--verify-mode", "replay",
             "--max-ctx", "4096",
             "--fa-window", "1024",
             "--cache-type-k", "q8_0",
@@ -134,6 +174,7 @@ SERVER_PROFILES: dict[str, ServerProfile] = {
         name="rtx3090_dflash_safe",
         args=(
             "--budget", "22",
+            "--verify-mode", "ddtree",
             "--max-ctx", "8192",
             "--fa-window", "2048",
             "--cache-type-k", "tq3_0",
@@ -146,6 +187,7 @@ SERVER_PROFILES: dict[str, ServerProfile] = {
         name="rtx3090_dflash_16k",
         args=(
             "--budget", "22",
+            "--verify-mode", "ddtree",
             "--max-ctx", "16384",
             "--fa-window", "2048",
             "--cache-type-k", "tq3_0",
@@ -158,6 +200,7 @@ SERVER_PROFILES: dict[str, ServerProfile] = {
         name="rtx3090_dflash_long",
         args=(
             "--budget", "16",
+            "--verify-mode", "ddtree",
             "--max-ctx", "32768",
             "--fa-window", "2048",
             "--cache-type-k", "tq3_0",
@@ -172,6 +215,7 @@ SERVER_PROFILES: dict[str, ServerProfile] = {
         name="rtx3090_pflash_32k",
         args=(
             "--budget", "16",
+            "--verify-mode", "ddtree",
             "--max-ctx", "32768",
             "--fa-window", "2048",
             "--cache-type-k", "tq3_0",

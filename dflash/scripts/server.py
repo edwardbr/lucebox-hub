@@ -681,6 +681,7 @@ def build_app(target: Path, draft: Path | None, bin_path: Path, budget: int, max
               prefill_cache_slots: int = 4,
               prefill_cache_bytes: int = 0,
               arch: str = "qwen35",
+              verify_mode: str = "ddtree",
               extra_daemon_args: list[str] | None = None,
               lazy_draft: bool = False,
               verbose_daemon: bool = False) -> FastAPI:
@@ -744,9 +745,17 @@ def build_app(target: Path, draft: Path | None, bin_path: Path, budget: int, max
         if draft is None:
             raise SystemExit("qwen35 arch requires --draft <draft.gguf|model.safetensors>")
         cmd = [bin_abs, str(target), str(draft), "--daemon",
-               "--fast-rollback", "--ddtree", f"--ddtree-budget={budget}",
                f"--max-ctx={max_ctx}",
                f"--stream-fd={stream_fd_val}"]
+        if verify_mode == "ddtree":
+            cmd.append("--fast-rollback")
+            cmd.extend(["--ddtree", f"--ddtree-budget={budget}"])
+        elif verify_mode == "fast":
+            cmd.append("--fast-rollback")
+        elif verify_mode == "seq":
+            cmd.append("--seq-verify")
+        elif verify_mode != "replay":
+            raise SystemExit(f"unknown verify_mode={verify_mode}")
         if extra_daemon_args:
             cmd.extend(extra_daemon_args)
     if sys.platform == "win32":
@@ -2382,6 +2391,10 @@ def main():
     ap.add_argument("--draft",  type=Path, default=DEFAULT_DRAFT_ROOT)
     ap.add_argument("--bin",    type=Path, default=DEFAULT_BIN)
     ap.add_argument("--budget", type=int,  default=DEFAULT_BUDGET)
+    ap.add_argument("--verify-mode", choices=["ddtree", "fast", "seq", "replay"],
+                    default="ddtree",
+                    help="Qwen daemon verify mode: ddtree (default), fast "
+                         "rollback, sequential verify, or replay rollback.")
     default_ctx = 16384
     ap.add_argument("--max-ctx", type=int, default=default_ctx,
                     help=f"Maximum context length (default: {default_ctx}; "
@@ -2508,6 +2521,7 @@ def main():
                     prefill_cache_slots=placement.prefill_cache_slots,
                     prefill_cache_bytes=args.prefill_cache_bytes,
                     arch=arch,
+                    verify_mode=args.verify_mode,
                     extra_daemon_args=placement.daemon_args or None,
                     lazy_draft=args.lazy_draft,
                     verbose_daemon=args.verbose_daemon)

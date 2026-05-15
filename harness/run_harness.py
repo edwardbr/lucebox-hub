@@ -37,6 +37,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_WORK_DIR = ROOT / ".harness-work"
 MODEL = "luce-dflash"
 PROBE_COUNTER = itertools.count(1)
+EXPECTED_MARKER = "lucebox"
 
 
 @dataclass(frozen=True)
@@ -372,6 +373,7 @@ def http_sse(
     payload: dict[str, Any],
     *,
     headers: dict[str, str] | None = None,
+    expect_substring: str | None = None,
     timeout: int = 600,
 ) -> dict[str, Any]:
     body = json.dumps(payload).encode("utf-8")
@@ -388,7 +390,7 @@ def http_sse(
     first = None
     events: list[dict[str, Any] | str] = []
     token_deltas = 0
-    text_chars = 0
+    text = ""
     status = 0
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
@@ -418,7 +420,7 @@ def http_sse(
                     )
                     if piece:
                         token_deltas += 1
-                        text_chars += len(piece)
+                        text += str(piece)
     except urllib.error.HTTPError as exc:
         return {
             "ok": False,
@@ -427,14 +429,15 @@ def http_sse(
             "error": exc.read().decode("utf-8", errors="replace")[-4000:],
         }
     elapsed = time.perf_counter() - t0
+    check = text_check(text, expect_substring)
     return {
-        "ok": status == 200 and token_deltas > 0,
+        "ok": status == 200 and token_deltas > 0 and check["generated_ok"],
         "status": status,
         "seconds": round(elapsed, 3),
         "first_token_seconds": round(first - t0, 3) if first else None,
         "events": len(events),
         "token_deltas": token_deltas,
-        "text_chars": text_chars,
+        **check,
         "tail": events[-3:],
     }
 
@@ -449,7 +452,7 @@ def short_prompt() -> str:
 def coding_prompt() -> str:
     return (
         "In a Python project, explain what this function does and mention one "
-        "edge case:\n\n"
+        "edge case. Include the word lucebox in your answer.\n\n"
         "def clamp(x, lo, hi):\n"
         "    if lo > hi:\n"
         "        raise ValueError('bad bounds')\n"
@@ -471,15 +474,62 @@ def unique_prompt(text: str, label: str) -> str:
     return f"{text}\n\nlucebox-harness request {label}-{next(PROBE_COUNTER)}"
 
 
+def text_check(text: str | None, expect_substring: str | None = None) -> dict[str, Any]:
+    value = text or ""
+    ok = bool(value.strip())
+    if expect_substring:
+        ok = ok and expect_substring.lower() in value.lower()
+    return {
+        "generated_ok": ok,
+        "generated_chars": len(value),
+        "generated_text_tail": value[-500:],
+    }
+
+
+def openai_chat_text(body: dict[str, Any] | str) -> str:
+    if not isinstance(body, dict):
+        return ""
+    choices = body.get("choices") or []
+    if not choices:
+        return ""
+    message = choices[0].get("message") or {}
+    return str(message.get("content") or "")
+
+
+def anthropic_text(body: dict[str, Any] | str) -> str:
+    if not isinstance(body, dict):
+        return ""
+    pieces = []
+    for item in body.get("content") or []:
+        if isinstance(item, dict):
+            pieces.append(str(item.get("text") or item.get("thinking") or ""))
+    return "".join(pieces)
+
+
+def responses_text(body: dict[str, Any] | str) -> str:
+    if not isinstance(body, dict):
+        return ""
+    if body.get("output_text"):
+        return str(body["output_text"])
+    pieces = []
+    for item in body.get("output") or []:
+        for content in item.get("content") or []:
+            if isinstance(content, dict):
+                pieces.append(str(content.get("text") or ""))
+    return "".join(pieces)
+
+
 def record_probe(
     name: str,
     status: int,
     body: dict[str, Any] | str,
     elapsed: float,
     expect_status: int = 200,
+    generated_text: str | None = None,
+    expect_substring: str | None = None,
 ) -> dict[str, Any]:
     usage = body.get("usage") if isinstance(body, dict) else None
-    return {
+    out = {
         "name": name,
         "ok": status == expect_status,
         "status": status,
@@ -487,6 +537,11 @@ def record_probe(
         "usage": usage,
         "body_tail": body if isinstance(body, str) else json.dumps(body)[-2000:],
     }
+    if generated_text is not None:
+        check = text_check(generated_text, expect_substring)
+        out.update(check)
+        out["ok"] = out["ok"] and check["generated_ok"]
+    return out
 
 
 def probe_health(base_url: str) -> list[dict[str, Any]]:
@@ -514,7 +569,11 @@ def probe_openai_chat(base_url: str, *, include_long: bool = False) -> list[dict
         "stop": ["\n\n\n"],
     }
     status, body, elapsed = http_json("POST", base_url + "/v1/chat/completions", payload)
-    probes.append(record_probe("chat.non_stream", status, body, elapsed))
+    probes.append(record_probe(
+        "chat.non_stream", status, body, elapsed,
+        generated_text=openai_chat_text(body),
+        expect_substring=EXPECTED_MARKER,
+    ))
 
     stream_prompt = unique_prompt(
         long_prompt() if include_long else coding_prompt(),
@@ -528,14 +587,21 @@ def probe_openai_chat(base_url: str, *, include_long: bool = False) -> list[dict
     stream_payload.update({"stream": True, "stream_options": {"include_usage": True}})
     probes.append({
         "name": "chat.stream",
-        **http_sse(base_url + "/v1/chat/completions", stream_payload),
+        **http_sse(
+            base_url + "/v1/chat/completions",
+            stream_payload,
+            expect_substring=EXPECTED_MARKER,
+        ),
     })
 
     tool_payload = {
         "model": MODEL,
         "messages": [{
             "role": "user",
-            "content": unique_prompt("Return a short answer.", "chat-tools"),
+            "content": unique_prompt(
+                "Return a short answer and include the word lucebox.",
+                "chat-tools",
+            ),
         }],
         "max_tokens": 16,
         "tools": [{
@@ -611,7 +677,11 @@ def probe_anthropic_messages(base_url: str, *, include_long: bool = False) -> li
     })
 
     status, body, elapsed = http_json("POST", base_url + "/v1/messages", payload)
-    probes.append(record_probe("anthropic.messages", status, body, elapsed))
+    probes.append(record_probe(
+        "anthropic.messages", status, body, elapsed,
+        generated_text=anthropic_text(body),
+        expect_substring=EXPECTED_MARKER,
+    ))
     return probes
 
 
@@ -631,6 +701,7 @@ def probe_anthropic_sse(url: str, payload: dict[str, Any]) -> dict[str, Any]:
     first = None
     events = 0
     text_deltas = 0
+    text = ""
     try:
         with urllib.request.urlopen(req, timeout=600) as resp:
             status = resp.status
@@ -640,8 +711,17 @@ def probe_anthropic_sse(url: str, payload: dict[str, Any]) -> dict[str, Any]:
                     events += 1
                 elif line.startswith("data:") and first is None:
                     first = time.perf_counter()
-                if "text_delta" in line or "thinking_delta" in line:
-                    text_deltas += 1
+                if line.startswith("data:"):
+                    try:
+                        obj = json.loads(line[5:].strip())
+                    except json.JSONDecodeError:
+                        obj = None
+                    if isinstance(obj, dict):
+                        delta = obj.get("delta") or {}
+                        piece = delta.get("text") or delta.get("thinking") or ""
+                        if piece:
+                            text += str(piece)
+                            text_deltas += 1
     except urllib.error.HTTPError as exc:
         return {
             "ok": False,
@@ -650,13 +730,15 @@ def probe_anthropic_sse(url: str, payload: dict[str, Any]) -> dict[str, Any]:
             "error": exc.read().decode("utf-8", errors="replace")[-4000:],
         }
     elapsed = time.perf_counter() - t0
+    check = text_check(text, EXPECTED_MARKER)
     return {
-        "ok": status == 200 and text_deltas > 0,
+        "ok": status == 200 and text_deltas > 0 and check["generated_ok"],
         "status": status,
         "seconds": round(elapsed, 3),
         "first_token_seconds": round(first - t0, 3) if first else None,
         "events": events,
         "text_deltas": text_deltas,
+        **check,
     }
 
 
@@ -698,7 +780,11 @@ def probe_responses(base_url: str, *, include_long: bool = False) -> list[dict[s
         "max_output_tokens": 32,
     }
     status, body, elapsed = http_json("POST", base_url + "/v1/responses", payload)
-    probes.append(record_probe("responses.non_stream", status, body, elapsed))
+    probes.append(record_probe(
+        "responses.non_stream", status, body, elapsed,
+        generated_text=responses_text(body),
+        expect_substring=EXPECTED_MARKER,
+    ))
 
     stream_prompt = unique_prompt(
         long_prompt() if include_long else coding_prompt(),
@@ -729,6 +815,7 @@ def probe_responses_sse(url: str, payload: dict[str, Any]) -> dict[str, Any]:
     first = None
     events = 0
     event_types: set[str] = set()
+    text = ""
     try:
         with urllib.request.urlopen(req, timeout=600) as resp:
             status = resp.status
@@ -739,6 +826,15 @@ def probe_responses_sse(url: str, payload: dict[str, Any]) -> dict[str, Any]:
                     event_types.add(line[6:].strip())
                     if first is None:
                         first = time.perf_counter()
+                elif line.startswith("data:"):
+                    try:
+                        obj = json.loads(line[5:].strip())
+                    except json.JSONDecodeError:
+                        obj = None
+                    if isinstance(obj, dict):
+                        piece = obj.get("delta") or ""
+                        if piece:
+                            text += str(piece)
     except urllib.error.HTTPError as exc:
         return {
             "ok": False,
@@ -747,13 +843,15 @@ def probe_responses_sse(url: str, payload: dict[str, Any]) -> dict[str, Any]:
             "error": exc.read().decode("utf-8", errors="replace")[-4000:],
         }
     elapsed = time.perf_counter() - t0
+    check = text_check(text, EXPECTED_MARKER)
     return {
-        "ok": status == 200 and events > 0,
+        "ok": status == 200 and events > 0 and check["generated_ok"],
         "status": status,
         "seconds": round(elapsed, 3),
         "first_event_seconds": round(first - t0, 3) if first else None,
         "events": events,
         "event_types": sorted(event_types),
+        **check,
     }
 
 
@@ -1127,6 +1225,73 @@ def cmd_list(_args: argparse.Namespace) -> int:
     return 0
 
 
+def score_client(client: dict[str, Any]) -> dict[str, Any]:
+    probes = client.get("probes") or []
+    failed = [p.get("name") for p in probes if not p.get("ok")]
+    decode_failed = [
+        p.get("name") for p in probes
+        if "generated_ok" in p and not p.get("generated_ok")
+    ]
+    seconds = sum(float(p.get("seconds") or 0.0) for p in probes)
+    generated_chars = sum(int(p.get("generated_chars") or 0) for p in probes)
+    return {
+        "ok": bool(client.get("ok")),
+        "failed_probes": failed,
+        "decode_failed_probes": decode_failed,
+        "seconds": round(seconds, 3),
+        "generated_chars": generated_chars,
+    }
+
+
+def cmd_report(args: argparse.Namespace) -> int:
+    rows: list[dict[str, Any]] = []
+    for path in args.json_in:
+        data = json.loads(path.read_text())
+        for profile in data.get("profiles") or []:
+            for client in profile.get("clients") or []:
+                score = score_client(client)
+                rows.append({
+                    "source": str(path),
+                    "profile": profile.get("profile"),
+                    "client": client.get("client"),
+                    "server_args": client.get("server_args") or profile.get("server_args"),
+                    **score,
+                })
+
+    by_client: dict[str, list[dict[str, Any]]] = {}
+    for row in rows:
+        by_client.setdefault(str(row["client"]), []).append(row)
+
+    best: dict[str, Any] = {}
+    for client, client_rows in sorted(by_client.items()):
+        ranked = sorted(
+            client_rows,
+            key=lambda r: (
+                not r["ok"],
+                len(r["failed_probes"]),
+                len(r["decode_failed_probes"]),
+                r["seconds"],
+            ),
+        )
+        best[client] = ranked[0] if ranked else None
+
+    payload = {
+        "command": "report",
+        "inputs": [str(p) for p in args.json_in],
+        "best_by_client": best,
+        "rows": rows,
+        "ok": all(bool(row["ok"]) for row in best.values()),
+    }
+    write_json(args.json_out, payload)
+    if args.json_out is not None:
+        for client, row in best.items():
+            status = "PASS" if row and row["ok"] else "FAIL"
+            profile = row.get("profile") if row else None
+            seconds = row.get("seconds") if row else None
+            print(f"{client:12s} {status:4s} {profile} {seconds}s")
+    return 0 if payload["ok"] else 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--work-dir", type=Path, default=DEFAULT_WORK_DIR)
@@ -1165,6 +1330,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_sweep.add_argument("--start-timeout", type=int, default=240)
     p_sweep.add_argument("--json-out", type=Path, default=None)
     p_sweep.set_defaults(func=cmd_sweep)
+
+    p_report = sub.add_parser("report", help="Summarize sweep JSON and pick per-client profiles")
+    p_report.add_argument("json_in", nargs="+", type=Path)
+    p_report.add_argument("--json-out", type=Path, default=None)
+    p_report.set_defaults(func=cmd_report)
     return ap
 
 

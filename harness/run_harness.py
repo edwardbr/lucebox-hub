@@ -580,6 +580,10 @@ def probe_anthropic_messages(base_url: str, *, include_long: bool = False) -> li
     probes.append(record_probe("anthropic.messages", status, body, elapsed))
 
     stream_payload = dict(payload)
+    stream_payload["messages"] = [{
+        "role": "user",
+        "content": "Stream a short acknowledgement containing lucebox-stream.",
+    }]
     stream_payload["stream"] = True
     probes.append({
         "name": "anthropic.messages_stream",

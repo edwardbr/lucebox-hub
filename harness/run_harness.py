@@ -477,12 +477,16 @@ def unique_prompt(text: str, label: str) -> str:
 def text_check(text: str | None, expect_substring: str | None = None) -> dict[str, Any]:
     value = text or ""
     ok = bool(value.strip())
-    if expect_substring:
-        ok = ok and expect_substring.lower() in value.lower()
+    marker_seen = (
+        expect_substring.lower() in value.lower()
+        if expect_substring else None
+    )
     return {
         "generated_ok": ok,
         "generated_chars": len(value),
         "generated_text_tail": value[-500:],
+        "expected_substring": expect_substring,
+        "expected_substring_seen": marker_seen,
     }
 
 

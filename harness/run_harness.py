@@ -15,6 +15,7 @@ containers before project Python dependencies are installed.
 from __future__ import annotations
 
 import argparse
+import itertools
 import json
 import os
 import shutil
@@ -35,6 +36,7 @@ from typing import Any
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_WORK_DIR = ROOT / ".harness-work"
 MODEL = "luce-dflash"
+PROBE_COUNTER = itertools.count(1)
 
 
 @dataclass(frozen=True)
@@ -465,6 +467,10 @@ def long_prompt() -> str:
     return unit * 180
 
 
+def unique_prompt(text: str, label: str) -> str:
+    return f"{text}\n\nlucebox-harness request {label}-{next(PROBE_COUNTER)}"
+
+
 def record_probe(
     name: str,
     status: int,
@@ -492,7 +498,10 @@ def probe_health(base_url: str) -> list[dict[str, Any]]:
 
 
 def probe_openai_chat(base_url: str, *, include_long: bool = False) -> list[dict[str, Any]]:
-    prompt = long_prompt() if include_long else coding_prompt()
+    prompt = unique_prompt(
+        long_prompt() if include_long else coding_prompt(),
+        "chat-non-stream",
+    )
     probes = probe_health(base_url)
     payload = {
         "model": MODEL,
@@ -507,7 +516,15 @@ def probe_openai_chat(base_url: str, *, include_long: bool = False) -> list[dict
     status, body, elapsed = http_json("POST", base_url + "/v1/chat/completions", payload)
     probes.append(record_probe("chat.non_stream", status, body, elapsed))
 
+    stream_prompt = unique_prompt(
+        long_prompt() if include_long else coding_prompt(),
+        "chat-stream",
+    )
     stream_payload = dict(payload)
+    stream_payload["messages"] = [
+        {"role": "system", "content": "Answer concisely."},
+        {"role": "user", "content": stream_prompt},
+    ]
     stream_payload.update({"stream": True, "stream_options": {"include_usage": True}})
     probes.append({
         "name": "chat.stream",
@@ -516,7 +533,10 @@ def probe_openai_chat(base_url: str, *, include_long: bool = False) -> list[dict
 
     tool_payload = {
         "model": MODEL,
-        "messages": [{"role": "user", "content": "Return a short answer."}],
+        "messages": [{
+            "role": "user",
+            "content": unique_prompt("Return a short answer.", "chat-tools"),
+        }],
         "max_tokens": 16,
         "tools": [{
             "type": "function",
@@ -555,7 +575,10 @@ def probe_openwebui(base_url: str, *, include_long: bool = False) -> list[dict[s
 
 
 def probe_anthropic_messages(base_url: str, *, include_long: bool = False) -> list[dict[str, Any]]:
-    prompt = long_prompt() if include_long else short_prompt()
+    prompt = unique_prompt(
+        long_prompt() if include_long else short_prompt(),
+        "anthropic-non-stream",
+    )
     probes = probe_health(base_url)
     payload = {
         "model": MODEL,
@@ -638,7 +661,10 @@ def probe_anthropic_sse(url: str, payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def probe_responses(base_url: str, *, include_long: bool = False) -> list[dict[str, Any]]:
-    prompt = long_prompt() if include_long else coding_prompt()
+    prompt = unique_prompt(
+        long_prompt() if include_long else coding_prompt(),
+        "responses-non-stream",
+    )
     probes = []
     status, body, elapsed = http_json("GET", base_url + "/v1/models?client_version=harness-smoke")
     models_ok = isinstance(body, dict) and bool(body.get("models"))
@@ -674,7 +700,16 @@ def probe_responses(base_url: str, *, include_long: bool = False) -> list[dict[s
     status, body, elapsed = http_json("POST", base_url + "/v1/responses", payload)
     probes.append(record_probe("responses.non_stream", status, body, elapsed))
 
+    stream_prompt = unique_prompt(
+        long_prompt() if include_long else coding_prompt(),
+        "responses-stream",
+    )
     stream_payload = dict(payload)
+    stream_payload["input"] = [{
+        "type": "message",
+        "role": "user",
+        "content": [{"type": "input_text", "text": stream_prompt}],
+    }]
     stream_payload["stream"] = True
     probes.append({
         "name": "responses.stream",

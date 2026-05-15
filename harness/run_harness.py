@@ -183,6 +183,45 @@ SERVER_PROFILES: dict[str, ServerProfile] = {
             "--prefill-cache-slots", "0",
         ),
     ),
+    "rtx3090_dflash_safe_rollback": ServerProfile(
+        name="rtx3090_dflash_safe_rollback",
+        args=(
+            "--budget", "22",
+            "--verify-mode", "fast",
+            "--max-ctx", "8192",
+            "--fa-window", "2048",
+            "--cache-type-k", "tq3_0",
+            "--cache-type-v", "tq3_0",
+            "--prefix-cache-slots", "0",
+            "--prefill-cache-slots", "0",
+        ),
+    ),
+    "rtx3090_dflash_safe_seq": ServerProfile(
+        name="rtx3090_dflash_safe_seq",
+        args=(
+            "--budget", "22",
+            "--verify-mode", "seq",
+            "--max-ctx", "8192",
+            "--fa-window", "2048",
+            "--cache-type-k", "tq3_0",
+            "--cache-type-v", "tq3_0",
+            "--prefix-cache-slots", "0",
+            "--prefill-cache-slots", "0",
+        ),
+    ),
+    "rtx3090_dflash_safe_replay": ServerProfile(
+        name="rtx3090_dflash_safe_replay",
+        args=(
+            "--budget", "22",
+            "--verify-mode", "replay",
+            "--max-ctx", "8192",
+            "--fa-window", "2048",
+            "--cache-type-k", "tq3_0",
+            "--cache-type-v", "tq3_0",
+            "--prefix-cache-slots", "0",
+            "--prefill-cache-slots", "0",
+        ),
+    ),
     "rtx3090_dflash_16k": ServerProfile(
         name="rtx3090_dflash_16k",
         args=(

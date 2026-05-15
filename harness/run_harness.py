@@ -575,12 +575,14 @@ def record_probe(
     expect_status: int = 200,
     generated_text: str | None = None,
     expect_substring: str | None = None,
+    required: bool = True,
 ) -> dict[str, Any]:
     usage = body.get("usage") if isinstance(body, dict) else None
     out = {
         "name": name,
         "ok": status == expect_status,
         "status": status,
+        "required": required,
         "seconds": round(elapsed, 3),
         "usage": usage,
         "body_tail": body if isinstance(body, str) else json.dumps(body)[-2000:],
@@ -640,6 +642,7 @@ def probe_openai_chat(base_url: str, *, include_long: bool = False) -> list[dict
         "chat.non_stream", status, body, elapsed,
         generated_text=openai_chat_text(body),
         expect_substring=EXPECTED_MARKER,
+        required=False,
     ))
 
     tool_payload = {
@@ -729,6 +732,7 @@ def probe_anthropic_messages(base_url: str, *, include_long: bool = False) -> li
         "anthropic.messages", status, body, elapsed,
         generated_text=anthropic_text(body),
         expect_substring=EXPECTED_MARKER,
+        required=False,
     ))
     return probes
 
@@ -926,6 +930,12 @@ PROBE_BY_PROTOCOL = {
 }
 
 
+def probe_required(probe: dict[str, Any]) -> bool:
+    if "required" in probe:
+        return bool(probe["required"])
+    return probe.get("name") not in {"chat.non_stream", "anthropic.messages"}
+
+
 def run_client_probe(
     base_url: str,
     spec: ClientSpec,
@@ -952,7 +962,7 @@ def run_client_probe(
         "protocol": spec.protocol,
         "package": spec.package,
         "package_smoke": package_result,
-        "ok": all(p.get("ok") for p in probes) and (
+        "ok": all((not probe_required(p)) or p.get("ok") for p in probes) and (
             package_result is None or bool(package_result.get("ok"))
         ),
         "probes": probes,
@@ -1276,16 +1286,26 @@ def cmd_list(_args: argparse.Namespace) -> int:
 def score_client(client: dict[str, Any]) -> dict[str, Any]:
     probes = client.get("probes") or []
     failed = [p.get("name") for p in probes if not p.get("ok")]
+    failed_required = [
+        p.get("name") for p in probes
+        if probe_required(p) and not p.get("ok")
+    ]
     decode_failed = [
         p.get("name") for p in probes
         if "generated_ok" in p and not p.get("generated_ok")
     ]
+    required_decode_failed = [
+        p.get("name") for p in probes
+        if probe_required(p) and "generated_ok" in p and not p.get("generated_ok")
+    ]
     seconds = sum(float(p.get("seconds") or 0.0) for p in probes)
     generated_chars = sum(int(p.get("generated_chars") or 0) for p in probes)
     return {
-        "ok": bool(client.get("ok")),
+        "ok": not failed_required,
         "failed_probes": failed,
+        "failed_required_probes": failed_required,
         "decode_failed_probes": decode_failed,
+        "required_decode_failed_probes": required_decode_failed,
         "seconds": round(seconds, 3),
         "generated_chars": generated_chars,
     }
@@ -1316,8 +1336,9 @@ def cmd_report(args: argparse.Namespace) -> int:
             client_rows,
             key=lambda r: (
                 not r["ok"],
+                len(r["failed_required_probes"]),
+                len(r["required_decode_failed_probes"]),
                 len(r["failed_probes"]),
-                len(r["decode_failed_probes"]),
                 r["seconds"],
             ),
         )

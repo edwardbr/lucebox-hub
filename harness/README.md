@@ -82,3 +82,7 @@ Useful profiles:
 Results include package versions, protocol status, wall latency, first-token
 latency for streaming probes, usage tokens when returned by the server, server
 profile args, GPU memory before/after, and the tail of any failing server log.
+
+Use `--isolate-clients` when you want protocol compatibility only. It restarts
+the server for each client so one client cannot affect the next. Leave it off
+when you want a mixed-client soak check against one long-lived server.

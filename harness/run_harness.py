@@ -616,13 +616,6 @@ def probe_openai_chat(base_url: str, *, include_long: bool = False) -> list[dict
         "temperature": 0,
         "stop": ["\n\n\n"],
     }
-    status, body, elapsed = http_json("POST", base_url + "/v1/chat/completions", payload)
-    probes.append(record_probe(
-        "chat.non_stream", status, body, elapsed,
-        generated_text=openai_chat_text(body),
-        expect_substring=EXPECTED_MARKER,
-    ))
-
     stream_prompt = unique_prompt(
         long_prompt() if include_long else coding_prompt(),
         "chat-stream",
@@ -641,6 +634,13 @@ def probe_openai_chat(base_url: str, *, include_long: bool = False) -> list[dict
             expect_substring=EXPECTED_MARKER,
         ),
     })
+
+    status, body, elapsed = http_json("POST", base_url + "/v1/chat/completions", payload)
+    probes.append(record_probe(
+        "chat.non_stream", status, body, elapsed,
+        generated_text=openai_chat_text(body),
+        expect_substring=EXPECTED_MARKER,
+    ))
 
     tool_payload = {
         "model": MODEL,

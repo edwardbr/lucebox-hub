@@ -582,7 +582,7 @@ def probe_anthropic_messages(base_url: str, *, include_long: bool = False) -> li
     stream_payload = dict(payload)
     stream_payload["messages"] = [{
         "role": "user",
-        "content": "Stream a short acknowledgement containing lucebox-stream.",
+        "content": "Reply with exactly: lucebox-stream-ok two",
     }]
     stream_payload["stream"] = True
     probes.append({

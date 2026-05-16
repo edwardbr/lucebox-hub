@@ -50,7 +50,7 @@ concurrency:
 
 env:
   REGISTRY: ghcr.io
-  IMAGE_NAME: ${{ github.repository_owner }}/lucebox-hub
+  IMAGE_NAME: ${{ github.repository_owner }}/lucebox-hub-pr198-sm86
 
 jobs:
   build:
@@ -72,7 +72,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [cuda12, cuda13]
+        variant: [cuda13]
     steps:
       - name: Free runner disk space
         # The default ubuntu-latest image keeps ~25 GB of preinstalled

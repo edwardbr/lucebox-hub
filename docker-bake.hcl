@@ -77,7 +77,7 @@ target "cuda13" {
     args = {
         CUDA_VERSION        = "13.0.1"
         UBUNTU_VERSION      = "24.04"
-        DFLASH_CUDA_ARCHES  = "75;80;86;89;90;110;120;121"
+        DFLASH_CUDA_ARCHES  = "86"
     }
     tags = [image_tag("cuda13")]
 }

@@ -197,6 +197,18 @@ set(DFLASH27B_SRC_INCLUDE_DIRS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/gemma4
 )
 
+# HIP builds: headers in src/common (e.g. peer_access.h) include
+# <cuda_runtime.h>, which must resolve to the hip_compat shim. The
+# dflash27b lib gets this via the Phase 2 block, but test/smoke
+# executables that include these headers directly need it too.
+if(DFLASH27B_GPU_BACKEND STREQUAL "hip")
+    list(APPEND DFLASH27B_SRC_INCLUDE_DIRS ${CMAKE_CURRENT_SOURCE_DIR}/hip_compat)
+    # ROCm's clang links executables as PIE by default, so the
+    # dflash27b static archive must be position-independent. (The CUDA
+    # reference path uses gcc without -pie, so this was never needed there.)
+    set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+endif()
+
 add_library(dflash27b STATIC
     src/errors.cpp
     src/qwen35/gguf_target_loader.cpp
@@ -306,6 +318,11 @@ if(DFLASH27B_GPU_BACKEND STREQUAL "hip")
             ${CMAKE_CURRENT_SOURCE_DIR}/hip_compat)
         target_compile_definitions(dflash27b PRIVATE
             DFLASH27B_HAVE_FLASHPREFILL=1
+            # flashprefill.cpp guards flash_prefill_forward_bf16 (and the
+            # sm80 rocWMMA path) on DFLASH27B_HAVE_SM80_FLASHPREFILL, which
+            # only the CUDA branch defined; the rocWMMA Phase 2 kernels are
+            # the sm80-equivalent path, so define it here too.
+            DFLASH27B_HAVE_SM80_FLASHPREFILL=1
             DFLASH27B_CUDA_MIN_SM=80)
         message(STATUS "dflash: HIP Phase 2 - rocWMMA flashprefill kernels enabled")
     else()

@@ -15,6 +15,10 @@
 
 #if defined(DFLASH27B_BACKEND_HIP) || defined(GGML_USE_HIP)
 #include <hip/hip_runtime.h>
+// hip_compat shim (on the include path for HIP builds): maps the CUDA
+// runtime names used below (cudaStream_t, ...) onto HIP. Lost when this
+// header moved qwen35/ -> common/; hip/hip_runtime.h alone lacks them.
+#include <cuda_runtime.h>
 #else
 #include <cuda_runtime.h>
 #endif

@@ -256,6 +256,36 @@ cmake --build build --target test_dflash -j
 
 **Drafter recipe for max decode**: target = Qwen3.5-27B Q4_K_M, drafter = same gen quantized to Q8_0 via `dflash/scripts/quantize_draft_q8.py`. The matching Q8_0 GGUF on the unsloth Qwen3.6 target needs `DFLASH27B_DRAFT_SWA=2048` for sliding-window correctness.
 
+> **ROCm 7 build note.** The build above regressed on `main` after PR #119 and does not compile on ROCm 7 as-is (newer ROCm ships native `__shfl_*_sync` builtins, the host `cuda_runtime.h` shim was lost in a refactor, ROCm's clang links PIE, and the `DFLASH27B_HAVE_SM80_FLASHPREFILL` macro is CUDA-only). Fixes are on `fix/rocm7-strix-halo-build` (parent repo + the `llama.cpp-dflash-ggml` submodule).
+
+> ⚠️ **HIP requires a non-TQ3_0 KV cache.** The TQ3_0 flash-attention kernels are CUDA-only (`fattn.cu` gates them out under `GGML_USE_HIP`), and the server auto-enables a TQ3_0 KV cache for `max_ctx > 6144`, which **aborts** the gfx1151 daemon (`fattn.cu:312: fatal error`) right after the first token. On Strix Halo you **must** pass `--kv-f16` (or `--ctk q8_0 --ctv q8_0`) to the server / `test_dflash`. F16 KV at 16K ctx is trivial on the 128 GB unified memory.
+
+### Run the web server (gfx1151)
+
+`scripts/server.py` is an OpenAI- *and* Anthropic-compatible HTTP server (it spawns `test_dflash --daemon`). It is **not** llama-server, and it has **no built-in web page** — `GET /` returning 404 is expected. It only exposes the API; bring your own client.
+
+```bash
+cd dflash
+python3 -m venv .venv-server && ./.venv-server/bin/pip install fastapi uvicorn transformers jinja2 pydantic
+
+# F16 KV is mandatory on HIP (see warning above)
+DFLASH_TARGET=/path/to/Qwen3.x-27B.gguf DFLASH27B_DRAFT_SWA=2048 \
+  ./.venv-server/bin/python scripts/server.py \
+  --budget 22 --kv-f16 --host 0.0.0.0 --port 8090 \
+  --tokenizer Qwen/Qwen3.6-27B            # match the tokenizer repo to your target's vocab
+
+# smoke test
+curl -s localhost:8090/v1/chat/completions -H 'Content-Type: application/json' \
+  -d '{"model":"luce-dflash","messages":[{"role":"user","content":"hi"}],"max_tokens":32}'
+```
+
+Use it from any OpenAI-compatible client (set base URL `http://localhost:8090/v1`, API key any non-empty string):
+- **Web chat UI** — run [Open WebUI](https://github.com/open-webui/open-webui) (separate app) and add this as an OpenAI endpoint for a ChatGPT-style browser interface.
+- **Coding agent** — Cline / Continue / aider, same base URL.
+- **`curl` / SDKs** — the `/v1/chat/completions`, `/v1/messages`, `/v1/responses` endpoints.
+
+For coherent output, pair the target GGUF with a tokenizer repo whose special-token IDs match its embedded vocab — the README-canonical Qwen3.5-27B Q4_K_M target is the tested combination; off-recipe GGUFs can echo the prompt if the vocab/template is mismatched.
+
 [Blog post →](https://lucebox.com/blog/amd) · [PR #119 →](https://github.com/Luce-Org/lucebox-hub/pull/119) · [PR #156 cross-arch perf plan →](https://github.com/Luce-Org/lucebox-hub/pull/156)
 
 ---
